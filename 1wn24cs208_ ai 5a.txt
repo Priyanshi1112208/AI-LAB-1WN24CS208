@@ -1,0 +1,270 @@
+import heapq
+
+
+def a_star(graph, heuristic, start, goal):
+    """A* search. Returns (path, total_cost, expansion_order) or (None, None, order)."""
+    open_list = []          # priority queue of (f, counter, node)
+    counter = 0             # tie-breaker so equal f values pop in insertion order
+    g = {start: 0}
+    f = {start: heuristic.get(start, 0)}
+    parent = {start: None}
+    closed = set()
+    expanded = []
+
+    heapq.heappush(open_list, (f[start], counter, start))
+
+    while open_list:
+        f_current, _, current = heapq.heappop(open_list)
+
+        if current in closed:       # stale entry (a better path was found earlier)
+            continue
+        closed.add(current)
+        expanded.append(current)
+
+        if current == goal:
+            path = []
+            node = current
+            while node is not None:
+                path.append(node)
+                node = parent[node]
+            path.reverse()
+            return path, g[current], expanded
+
+        for neighbour, cost in graph.get(current, {}).items():
+            tentative_g = g[current] + cost
+            if neighbour not in g or tentative_g < g[neighbour]:
+                parent[neighbour] = current
+                g[neighbour] = tentative_g
+                f[neighbour] = g[neighbour] + heuristic.get(neighbour, 0)
+                counter += 1
+                heapq.heappush(open_list, (f[neighbour], counter, neighbour))
+                closed.discard(neighbour)   # reopen if a cheaper path was found
+
+    return None, None, expanded
+
+
+def read_graph():
+    """Lines like  A: B=1, C=2  (use '-' or nothing for no neighbours). Blank line ends."""
+    graph = {}
+    print("Enter the graph, one node per line (e.g.  A: B=1, C=2  or  E: -).")
+    print("Press Enter on an empty line when done.")
+    while True:
+        line = input("  ").strip()
+        if not line:
+            break
+        if ":" not in line:
+            print("  Invalid line, use the format  NODE: NEIGHBOUR=COST, ...")
+            continue
+        node, rest = line.split(":", 1)
+        node = node.strip()
+        edges = {}
+        ok = True
+        for item in rest.split(","):
+            item = item.strip()
+            if not item or item == "-":
+                continue
+            if "=" not in item:
+                print(f"  Invalid edge '{item}', use NEIGHBOUR=COST")
+                ok = False
+                break
+            name, cost = item.split("=", 1)
+            try:
+                edges[name.strip()] = float(cost)
+            except ValueError:
+                print(f"  Invalid cost in '{item}'")
+                ok = False
+                break
+        if ok:
+            graph[node] = edges
+    return graph
+
+
+def read_heuristic():
+    """Lines like  A=5  or several on one line  A=5, B=3, C=4. Blank line ends."""
+    heuristic = {}
+    print("Enter heuristic values (e.g.  A=5, B=3  or one per line).")
+    print("Press Enter on an empty line when done.")
+    while True:
+        line = input("  ").strip()
+        if not line:
+            break
+        for item in line.split(","):
+            item = item.strip()
+            if not item:
+                continue
+            if "=" not in item:
+                print(f"  Invalid entry '{item}', use NODE=VALUE")
+                continue
+            name, value = item.split("=", 1)
+            try:
+                heuristic[name.strip()] = float(value)
+            except ValueError:
+                print(f"  Invalid value in '{item}'")
+    return heuristic
+
+
+def fmt(x):
+    return str(int(x)) if x == int(x) else str(x)
+
+
+def run_test(graph, heuristic):
+    start = input("Start node : ").strip()
+    goal = input("Goal node  : ").strip()
+
+    print("\n--- Result ---")
+    if start not in graph:
+        print(f"Invalid start node '{start}': it is not in the graph.")
+        return
+
+    path, cost, expanded = a_star(graph, heuristic, start, goal)
+    print(f"Nodes expanded : {' -> '.join(expanded)}")
+    if path:
+        print(f"Path           : {' -> '.join(path)}")
+        print(f"Total cost     : {fmt(cost)}")
+    else:
+        print("No path exists")
+
+
+def main():
+    graph, heuristic = None, None
+    test_no = 1
+    while True:
+        print(f"\n===== Test Case {test_no} =====")
+        if graph is not None:
+            reuse = input("Reuse previous graph and heuristic? (y/n): ").strip().lower()
+            if reuse != "y":
+                graph, heuristic = None, None
+        if graph is None:
+            graph = read_graph()
+            heuristic = read_heuristic()
+
+        run_test(graph, heuristic)
+
+        again = input("\nRun another test case? (y/n): ").strip().lower()
+        if again != "y":
+            break
+        test_no += 1
+
+
+if __name__ == "__main__":
+    main()
+
+
+===== Test Case 1 =====
+Enter the graph, one node per line (e.g.  A: B=1, C=2  or  E: -).
+Press Enter on an empty line when done.
+  A: B=1, C=2, H=7
+  B: D=4, E=6
+  C: F=3,G=2
+  D: E=7
+  E: -
+  F: H=1
+  G: H=2
+  H: -
+  
+Enter heuristic values (e.g.  A=5, B=3  or one per line).
+Press Enter on an empty line when done.
+  A=5, B=3, C=4, D=2
+  E=6 , F=3, G=1, H=0
+  
+Start node : A
+Goal node  : H
+
+--- Result ---
+Nodes expanded : A -> B -> C -> G -> H
+Path           : A -> C -> G -> H
+Total cost     : 6
+
+Run another test case? (y/n): Y
+
+===== Test Case 2 =====
+Reuse previous graph and heuristic? (y/n): Y
+Start node : A
+Goal node  : A
+
+--- Result ---
+Nodes expanded : A
+Path           : A
+Total cost     : 0
+
+Run another test case? (y/n): Y
+
+===== Test Case 3 =====
+Reuse previous graph and heuristic? (y/n): Y
+Start node : A
+Goal node  : D
+
+--- Result ---
+Nodes expanded : A -> B -> C -> G -> H -> D
+Path           : A -> B -> D
+Total cost     : 5
+
+Run another test case? (y/n): Y
+
+===== Test Case 4 =====
+Reuse previous graph and heuristic? (y/n): Y
+Start node : A
+Goal node  : F
+
+--- Result ---
+Nodes expanded : A -> B -> C -> G -> H -> D -> F
+Path           : A -> C -> F
+Total cost     : 5
+
+Run another test case? (y/n): Y
+
+===== Test Case 5 =====
+Reuse previous graph and heuristic? (y/n): Y
+Start node : A
+Goal node  : Z
+
+--- Result ---
+Nodes expanded : A -> B -> C -> G -> H -> D -> F -> E
+No path exists
+
+Run another test case? (y/n): Y
+
+===== Test Case 6 =====
+Reuse previous graph and heuristic? (y/n): Y
+Start node : A
+Goal node  : H
+
+--- Result ---
+Nodes expanded : A -> B -> C -> G -> H
+Path           : A -> C -> G -> H
+Total cost     : 6
+
+Run another test case? (y/n): Y
+
+===== Test Case 7 =====
+Reuse previous graph and heuristic? (y/n): Y
+Start node : X
+Goal node  : H
+
+--- Result ---
+Invalid start node 'X': it is not in the graph.
+
+Run another test case? (y/n): Y
+
+===== Test Case 8 =====
+Reuse previous graph and heuristic? (y/n): N
+Enter the graph, one node per line (e.g.  A: B=1, C=2  or  E: -).
+Press Enter on an empty line when done.
+  A: B=2
+  B:  A=2
+  C: -
+  
+Enter heuristic values (e.g.  A=5, B=3  or one per line).
+Press Enter on an empty line when done.
+  A=2
+  B=1
+  C=0
+  
+Start node : A
+Goal node  : C
+
+--- Result ---
+Nodes expanded : A -> B
+No path exists
+
+Run another test case? (y/n): N

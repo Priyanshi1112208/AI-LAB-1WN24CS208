@@ -1,0 +1,317 @@
+def hill_climbing(graph, values, initial_state):
+    """Returns (final_state, path_of_moves)."""
+    current = initial_state
+    path = [current]
+
+    while graph.get(current):                      # while current has neighbours
+        best_neighbour = current
+        for neighbour in graph[current]:
+            if values.get(neighbour, float("-inf")) > values[best_neighbour]:
+                best_neighbour = neighbour
+
+        if best_neighbour == current:              # no better neighbour
+            break
+        current = best_neighbour
+        path.append(current)
+
+    return current, path
+
+
+def read_graph():
+    """Lines like  A: B, C  (use '-' or nothing for no neighbours). Blank line ends."""
+    graph = {}
+    print("Enter the graph, one node per line (e.g.  A: B, C  or  D: -).")
+    print("Press Enter on an empty line when done.")
+    while True:
+        line = input("  ").strip()
+        if not line:
+            break
+        if ":" not in line:
+            print("  Invalid line, use the format  NODE: NEIGHBOUR1, NEIGHBOUR2")
+            continue
+        node, rest = line.split(":", 1)
+        neighbours = [n.strip() for n in rest.split(",")]
+        graph[node.strip()] = [n for n in neighbours if n and n != "-"]
+    return graph
+
+
+def read_values():
+    """Lines like  A=2, B=4  (several per line allowed). Blank line ends."""
+    values = {}
+    print("Enter evaluation values (e.g.  A=2, B=4  or one per line).")
+    print("Press Enter on an empty line when done.")
+    while True:
+        line = input("  ").strip()
+        if not line:
+            break
+        for item in line.split(","):
+            item = item.strip()
+            if not item:
+                continue
+            if "=" not in item:
+                print(f"  Invalid entry '{item}', use NODE=VALUE")
+                continue
+            name, value = item.split("=", 1)
+            try:
+                values[name.strip()] = float(value)
+            except ValueError:
+                print(f"  Invalid value in '{item}'")
+    return values
+
+
+def fmt(x):
+    return str(int(x)) if x == int(x) else str(x)
+
+
+def run_test(graph, values):
+    initial_state = input("Initial state : ").strip()
+
+    print("\n--- Result ---")
+    if initial_state not in graph or initial_state not in values:
+        print(f"Invalid initial state '{initial_state}': it is not in the graph/values.")
+        return
+
+    final_state, path = hill_climbing(graph, values, initial_state)
+    print(f"Path of moves    : {' -> '.join(path)}")
+    print(f"Final state      : {final_state}")
+    print(f"Evaluation value : {fmt(values[final_state])}")
+
+
+def main():
+    graph, values = None, None
+    test_no = 1
+    while True:
+        print(f"\n===== Test Case {test_no} =====")
+        if graph is not None:
+            reuse = input("Reuse previous graph and values? (y/n): ").strip().lower()
+            if reuse != "y":
+                graph, values = None, None
+        if graph is None:
+            graph = read_graph()
+            values = read_values()
+
+        run_test(graph, values)
+
+        again = input("\nRun another test case? (y/n): ").strip().lower()
+        if again != "y":
+            break
+        test_no += 1
+
+
+if __name__ == "__main__":
+    main()
+    
+
+
+===== Test Case 1 =====
+Enter the graph, one node per line (e.g.  A: B, C  or  D: -).
+Press Enter on an empty line when done.
+  A: B,C
+  B: D,E
+  C: F,G
+  D: -
+  E: -
+  F: -
+  G: -
+  
+Enter evaluation values (e.g.  A=2, B=4  or one per line).
+Press Enter on an empty line when done.
+  A=2, B=4, C=5
+  D=7, E=6, F=8, G=9
+  
+Initial state : A
+
+--- Result ---
+Path of moves    : A -> C -> G
+Final state      : G
+Evaluation value : 9
+
+Run another test case? (y/n): Y
+
+===== Test Case 2 =====
+Reuse previous graph and values? (y/n): N
+Enter the graph, one node per line (e.g.  A: B, C  or  D: -).
+Press Enter on an empty line when done.
+  A: B,C
+  B: -
+  C: -
+  
+Enter evaluation values (e.g.  A=2, B=4  or one per line).
+Press Enter on an empty line when done.
+  A=10, B=5, C=7
+  
+Initial state : A
+
+--- Result ---
+Path of moves    : A
+Final state      : A
+Evaluation value : 10
+
+Run another test case? (y/n): Y
+
+===== Test Case 3 =====
+Reuse previous graph and values? (y/n): N
+Enter the graph, one node per line (e.g.  A: B, C  or  D: -).
+Press Enter on an empty line when done.
+  A: B
+  B: -
+  
+Enter evaluation values (e.g.  A=2, B=4  or one per line).
+Press Enter on an empty line when done.
+  A=3, B=8
+  
+Initial state : A
+
+--- Result ---
+Path of moves    : A -> B
+Final state      : B
+Evaluation value : 8
+
+Run another test case? (y/n): Y
+
+===== Test Case 4 =====
+Reuse previous graph and values? (y/n): N
+Enter the graph, one node per line (e.g.  A: B, C  or  D: -).
+Press Enter on an empty line when done.
+  A: B,C
+  B: D
+  C: E
+  D: -
+  E: -
+  
+Enter evaluation values (e.g.  A=2, B=4  or one per line).
+Press Enter on an empty line when done.
+  A=3, B=8, C=5, D=6, E=10
+  
+Initial state : A
+
+--- Result ---
+Path of moves    : A -> B
+Final state      : B
+Evaluation value : 8
+
+Run another test case? (y/n): Y
+
+===== Test Case 5 =====
+Reuse previous graph and values? (y/n): N
+Enter the graph, one node per line (e.g.  A: B, C  or  D: -).
+Press Enter on an empty line when done.
+  A: B,C
+  B: -
+  C: -
+  
+Enter evaluation values (e.g.  A=2, B=4  or one per line).
+Press Enter on an empty line when done.
+  A=9, B=6, C=4
+  
+Initial state : A
+
+--- Result ---
+Path of moves    : A
+Final state      : A
+Evaluation value : 9
+
+Run another test case? (y/n): Y
+
+===== Test Case 6 =====
+Reuse previous graph and values? (y/n): N
+Enter the graph, one node per line (e.g.  A: B, C  or  D: -).
+Press Enter on an empty line when done.
+  A: B,C
+  B: -
+  C: -
+  
+Enter evaluation values (e.g.  A=2, B=4  or one per line).
+Press Enter on an empty line when done.
+  A=9, B=6, C=4
+  
+Initial state : A
+
+--- Result ---
+Path of moves    : A
+Final state      : A
+Evaluation value : 9
+
+Run another test case? (y/n): Y
+
+===== Test Case 7 =====
+Reuse previous graph and values? (y/n): N
+Enter the graph, one node per line (e.g.  A: B, C  or  D: -).
+Press Enter on an empty line when done.
+  A: B,C,D
+  B: -
+  C: -
+  D: -
+  
+Enter evaluation values (e.g.  A=2, B=4  or one per line).
+Press Enter on an empty line when done.
+  A=2, B=5, C=9, D=7
+  
+Initial state : A
+
+--- Result ---
+Path of moves    : A -> C
+Final state      : C
+Evaluation value : 9
+
+Run another test case? (y/n): Y
+
+===== Test Case 8 =====
+Reuse previous graph and values? (y/n): N
+Enter the graph, one node per line (e.g.  A: B, C  or  D: -).
+Press Enter on an empty line when done.
+  A: -
+  
+Enter evaluation values (e.g.  A=2, B=4  or one per line).
+Press Enter on an empty line when done.
+  A=5
+  
+Initial state : A
+
+--- Result ---
+Path of moves    : A
+Final state      : A
+Evaluation value : 5
+
+Run another test case? (y/n): Y
+
+===== Test Case 9 =====
+Reuse previous graph and values? (y/n): N
+Enter the graph, one node per line (e.g.  A: B, C  or  D: -).
+Press Enter on an empty line when done.
+  A: B
+  B: -
+  
+Enter evaluation values (e.g.  A=2, B=4  or one per line).
+Press Enter on an empty line when done.
+  A=3, B=8
+  
+Initial state : X
+
+--- Result ---
+Invalid initial state 'X': it is not in the graph/values.
+
+Run another test case? (y/n): Y
+
+===== Test Case 10 =====
+Reuse previous graph and values? (y/n): N
+Enter the graph, one node per line (e.g.  A: B, C  or  D: -).
+Press Enter on an empty line when done.
+  A: B,C
+  B: D
+  C: E
+  D: -
+  E: -
+  
+Enter evaluation values (e.g.  A=2, B=4  or one per line).
+Press Enter on an empty line when done.
+  A=2, B=8, C=4, D=6, E=10
+  
+Initial state : A
+
+--- Result ---
+Path of moves    : A -> B
+Final state      : B
+Evaluation value : 8
+
+Run another test case? (y/n): N

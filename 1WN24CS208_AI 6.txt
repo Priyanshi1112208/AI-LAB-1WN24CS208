@@ -1,0 +1,192 @@
+import math
+import random
+
+
+def objective(x):
+    """Objective function to minimize: f(x) = (x - 3)^2, minimum at x = 3."""
+    return (x - 3) ** 2
+
+
+def generate_neighbour(state):
+    """Small random change to the current state."""
+    return state + random.uniform(-1, 1)
+
+
+def simulated_annealing(objective, initial_state, initial_temperature,
+                        cooling_rate, minimum_temperature, maximum_iterations):
+    current_state = initial_state
+    current_cost = objective(current_state)
+    best_state = current_state
+    best_cost = current_cost
+    temperature = initial_temperature
+    iterations_done = 0
+
+    for iteration in range(1, maximum_iterations + 1):
+        if temperature <= minimum_temperature:
+            break
+
+        candidate_state = generate_neighbour(current_state)
+        candidate_cost = objective(candidate_state)
+        delta = candidate_cost - current_cost
+
+        accepted = False
+        if delta < 0:
+            accepted = True
+        else:
+            probability = math.exp(-delta / temperature)
+            if random.random() < probability:
+                accepted = True
+
+        if accepted:
+            current_state = candidate_state
+            current_cost = candidate_cost
+            if current_cost < best_cost:
+                best_state = current_state
+                best_cost = current_cost
+
+        temperature *= cooling_rate
+        iterations_done = iteration
+
+    return best_state, best_cost, iterations_done, temperature
+
+
+def read_float(prompt, check=None, error="Please enter a valid number."):
+    while True:
+        try:
+            value = float(input(prompt).strip())
+            if check is None or check(value):
+                return value
+            print(f"  {error}")
+        except ValueError:
+            print("  Please enter a valid number.")
+
+
+def read_int(prompt, check=None, error="Please enter a valid whole number."):
+    while True:
+        try:
+            value = int(input(prompt).strip())
+            if check is None or check(value):
+                return value
+            print(f"  {error}")
+        except ValueError:
+            print("  Please enter a valid whole number.")
+
+
+def run_test():
+    initial_state = read_float("Initial State              : ")
+    initial_temperature = read_float("Initial Temperature        : ",
+                                     lambda v: v > 0, "Temperature must be positive.")
+    cooling_rate = read_float("Cooling Rate (0 < r < 1)   : ",
+                              lambda v: 0 < v < 1, "Cooling rate must be between 0 and 1.")
+    minimum_temperature = read_float("Minimum Temperature        : ",
+                                     lambda v: v > 0, "Minimum temperature must be positive.")
+    maximum_iterations = read_int("Maximum Iterations        : ",
+                                  lambda v: v > 0, "Iterations must be positive.")
+    seed = read_int("Random Seed (whole number) : ")
+
+    random.seed(seed)
+    best_state, best_cost, iters, final_temp = simulated_annealing(
+        objective, initial_state, initial_temperature,
+        cooling_rate, minimum_temperature, maximum_iterations)
+
+    print("\n--- Result ---")
+    print(f"Iterations run         : {iters}")
+    print(f"Final temperature      : {final_temp:.6f}")
+    print(f"Best State (x)         : {best_state:.6f}")
+    print(f"Minimum Function Value : {best_cost:.8f}")
+
+
+def main():
+    test_no = 1
+    while True:
+        print(f"\n===== Test Case {test_no} =====")
+        run_test()
+        again = input("\nRun another test case? (y/n): ").strip().lower()
+        if again != "y":
+            break
+        test_no += 1
+
+
+if __name__ == "__main__":
+    main()
+
+
+===== Test Case 1 =====
+Initial State              : 3
+Initial Temperature        : 100
+Cooling Rate (0 < r < 1)   : 0.95
+Minimum Temperature        : 0.01
+Maximum Iterations        : 500
+Random Seed (whole number) : 1
+
+--- Result ---
+Iterations run         : 180
+Final temperature      : 0.009778
+Best State (x)         : 3.000000
+Minimum Function Value : 0.00000000
+
+Run another test case? (y/n): Y
+
+===== Test Case 2 =====
+Initial State              : -5
+Initial Temperature        : 100
+Cooling Rate (0 < r < 1)   : 0.95
+Minimum Temperature        : 0.01
+Maximum Iterations        : 500
+Random Seed (whole number) : 42
+
+--- Result ---
+Iterations run         : 180
+Final temperature      : 0.009778
+Best State (x)         : 2.997881
+Minimum Function Value : 0.00000449
+
+Run another test case? (y/n): Y
+
+===== Test Case 3 =====
+Initial State              : 9
+Initial Temperature        : 100
+Cooling Rate (0 < r < 1)   : 0.95
+Minimum Temperature        : 0.01
+Maximum Iterations        : 500
+Random Seed (whole number) : 7
+
+--- Result ---
+Iterations run         : 180
+Final temperature      : 0.009778
+Best State (x)         : 2.993599
+Minimum Function Value : 0.00004097
+
+Run another test case? (y/n): Y
+
+===== Test Case 4 =====
+Initial State              : 0
+Initial Temperature        : 1
+Cooling Rate (0 < r < 1)   : 0.9
+Minimum Temperature        : 0.01
+Maximum Iterations        : 500
+Random Seed (whole number) : 10
+
+--- Result ---
+Iterations run         : 44
+Final temperature      : 0.009698
+Best State (x)         : 2.995676
+Minimum Function Value : 0.00001870
+
+Run another test case? (y/n): Y
+
+===== Test Case 5 =====
+Initial State              : 10
+Initial Temperature        : 100
+Cooling Rate (0 < r < 1)   : 0.5
+Minimum Temperature        : 0.01
+Maximum Iterations        : 100
+Random Seed (whole number) : 21
+
+--- Result ---
+Iterations run         : 14
+Final temperature      : 0.006104
+Best State (x)         : 5.895203
+Minimum Function Value : 8.38220061
+
+Run another test case? (y/n): N
