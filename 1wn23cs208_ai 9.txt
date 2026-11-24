@@ -1,0 +1,134 @@
+import re
+
+# ---------- Parser ----------
+# Terms: ("var", name) | ("const", name) | ("fn", name, [args])
+def tokenize(text):
+    return re.findall(r"[A-Za-z_]\w*|[(),]", text)
+
+class Parser:
+    def __init__(self, tokens):
+        self.t, self.i = tokens, 0
+
+    def peek(self):
+        return self.t[self.i] if self.i < len(self.t) else None
+
+    def eat(self, tok=None):
+        cur = self.peek()
+        if cur is None or (tok and cur != tok):
+            raise ValueError(f"Expected '{tok}' but found '{cur}'")
+        self.i += 1
+        return cur
+
+    def parse(self):
+        node = self.term()
+        if self.peek() is not None:
+            raise ValueError(f"Unexpected token '{self.peek()}'")
+        return node
+
+    def term(self):
+        tok = self.peek()
+        if tok is None or not re.fullmatch(r"[A-Za-z_]\w*", tok):
+            raise ValueError(f"Unexpected token '{tok}'")
+        self.eat()
+        if self.peek() == "(":
+            self.eat("(")
+            args = [self.term()]
+            while self.peek() == ",":
+                self.eat(",")
+                args.append(self.term())
+            self.eat(")")
+            return ("fn", tok, args)
+        return ("var", tok) if tok[0] in "uvwxyz" else ("const", tok)
+
+# ---------- Helpers ----------
+def show(t):
+    if t[0] == "fn":
+        return f"{t[1]}({', '.join(show(a) for a in t[2])})"
+    return t[1]
+
+def show_theta(theta):
+    return "{" + ", ".join(f"{v}/{show(t)}" for v, t in theta.items()) + "}"
+
+def apply_sub(t, theta):
+    if t[0] == "var":
+        return theta.get(t[1], t)
+    if t[0] == "fn":
+        return ("fn", t[1], [apply_sub(a, theta) for a in t[2]])
+    return t
+
+def occurs(v, t):
+    if t[0] == "var":
+        return t == v
+    if t[0] == "fn":
+        return any(occurs(v, a) for a in t[2])
+    return False
+
+# ---------- UNIFY ----------
+def unify(e1, e2):
+    theta = {}
+    equations = [(e1, e2)]
+    step = 0
+
+    def bind(v, term):
+        nonlocal theta, equations
+        sub = {v[1]: term}
+        theta = {k: apply_sub(val, sub) for k, val in theta.items()}
+        theta[v[1]] = term
+        equations = [(apply_sub(a, sub), apply_sub(b, sub)) for a, b in equations]
+
+    while equations:
+        s, t = equations.pop(0)
+        s, t = apply_sub(s, theta), apply_sub(t, theta)
+        step += 1
+        head = f"  Step {step}: ({show(s)}, {show(t)})"
+
+        if s == t:
+            print(head, "-> identical, continue")
+        elif s[0] == "var":
+            if occurs(s, t):
+                print(head, f"-> OCCURS({show(s)}, {show(t)}) is true")
+                return None
+            bind(s, t)
+            print(head, f"-> bind {s[1]}/{show(t)}   θ = {show_theta(theta)}")
+        elif t[0] == "var":
+            if occurs(t, s):
+                print(head, f"-> OCCURS({show(t)}, {show(s)}) is true")
+                return None
+            bind(t, s)
+            print(head, f"-> bind {t[1]}/{show(s)}   θ = {show_theta(theta)}")
+        elif s[0] == "const" and t[0] == "const":
+            print(head, "-> two different constants")
+            return None
+        elif s[0] == "fn" and t[0] == "fn" and s[1] == t[1] and len(s[2]) == len(t[2]):
+            pairs = list(zip(s[2], t[2]))
+            equations.extend(pairs)
+            added = ", ".join(f"({show(a)}, {show(b)})" for a, b in pairs)
+            print(head, f"-> same symbol '{s[1]}', add {added}")
+        else:
+            print(head, "-> symbol or arity mismatch")
+            return None
+    return theta
+
+# ---------- Main ----------
+def main():
+    print("Variables start with u-z (x, y, z1). Constants: a, b, John. Functions/predicates: f(x), Knows(a, y)")
+    while True:
+        try:
+            e1 = Parser(tokenize(input("\nExpression 1: ").strip())).parse()
+            e2 = Parser(tokenize(input("Expression 2: ").strip())).parse()
+        except ValueError as err:
+            print("Syntax error:", err)
+            continue
+
+        print("\nTrace:")
+        theta = unify(e1, e2)
+        if theta is None:
+            print("\nResult: FAILURE")
+        else:
+            print(f"\nMGU: θ = {show_theta(theta)}")
+            print("Result: Unification successful.")
+
+        if input("\nAnother test? (y/n): ").strip().lower() != "y":
+            break
+
+main()

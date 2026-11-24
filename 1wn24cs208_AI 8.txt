@@ -1,0 +1,175 @@
+import re
+
+# ---------- Tokenizer and parser ----------
+def tokenize(text):
+    text = (text.replace("¬", "~").replace("∧", "&").replace("∨", "|")
+                .replace("↔", "<->").replace("→", "->"))
+    tokens = re.findall(r"<->|->|[~&|()]|[A-Za-z_]\w*", text)
+    words = {"and": "&", "or": "|", "not": "~"}
+    return [words.get(t.lower(), t) for t in tokens]
+
+class Parser:
+    def __init__(self, tokens):
+        self.t, self.i = tokens, 0
+    def peek(self):
+        return self.t[self.i] if self.i < len(self.t) else None
+    def eat(self, tok=None):
+        cur = self.peek()
+        if cur is None or (tok and cur != tok):
+            raise ValueError(f"Expected '{tok}' but found '{cur}'")
+        self.i += 1
+        return cur
+    def parse(self):
+        node = self.iff()
+        if self.peek() is not None:
+            raise ValueError(f"Unexpected token '{self.peek()}'")
+        return node
+    def iff(self):
+        node = self.imp()
+        while self.peek() == "<->":
+            self.eat(); node = ("iff", node, self.imp())
+        return node
+    def imp(self):
+        node = self.or_()
+        if self.peek() == "->":
+            self.eat(); node = ("imp", node, self.imp())
+        return node
+    def or_(self):
+        node = self.and_()
+        while self.peek() == "|":
+            self.eat(); node = ("or", node, self.and_())
+        return node
+    def and_(self):
+        node = self.not_()
+        while self.peek() == "&":
+            self.eat(); node = ("and", node, self.not_())
+        return node
+    def not_(self):
+        if self.peek() == "~":
+            self.eat(); return ("not", self.not_())
+        return self.atom()
+    def atom(self):
+        tok = self.peek()
+        if tok == "(":
+            self.eat("("); node = self.iff(); self.eat(")"); return node
+        if tok and re.fullmatch(r"[A-Za-z_]\w*", tok):
+            self.eat(); return ("sym", tok)
+        raise ValueError(f"Unexpected token '{tok}'")
+
+# ---------- CNF conversion ----------
+def eliminate(n):
+    if n[0] == "sym": return n
+    if n[0] == "not": return ("not", eliminate(n[1]))
+    a, b = eliminate(n[1]), eliminate(n[2])
+    if n[0] == "imp": return ("or", ("not", a), b)
+    if n[0] == "iff":
+        return ("and", ("or", ("not", a), b), ("or", ("not", b), a))
+    return (n[0], a, b)
+
+def nnf(n, neg=False):
+    if n[0] == "sym":
+        return ("not", n) if neg else n
+    if n[0] == "not":
+        return nnf(n[1], not neg)
+    op = n[0]
+    if neg:
+        op = "or" if op == "and" else "and"
+    return (op, nnf(n[1], neg), nnf(n[2], neg))
+
+def to_clauses(n):
+    """NNF tree -> list of clauses (frozensets of literals like 'P', '~P')."""
+    if n[0] == "sym": return [frozenset([n[1]])]
+    if n[0] == "not": return [frozenset(["~" + n[1][1]])]
+    a, b = to_clauses(n[1]), to_clauses(n[2])
+    if n[0] == "and": return a + b
+    return [c1 | c2 for c1 in a for c2 in b]          # distribute OR over AND
+
+def negate(lit):
+    return lit[1:] if lit.startswith("~") else "~" + lit
+
+def is_tautology(c):
+    return any(negate(l) in c for l in c)
+
+def cnf(sentence):
+    clauses = to_clauses(nnf(eliminate(sentence)))
+    return [c for c in clauses if not is_tautology(c)]
+
+def show(c):
+    if not c: return "□"
+    return " ∨ ".join(sorted(l.replace("~", "¬") for l in c))
+
+# ---------- PL-RESOLUTION ----------
+def resolvents(ci, cj):
+    for l in ci:
+        if negate(l) in cj:
+            r = (ci - {l}) | (cj - {negate(l)})
+            if not is_tautology(r):
+                yield r
+
+def pl_resolution(kb, query):
+    clauses, origin, index = [], [], {}
+
+    def add(c, parents=None):
+        if c in index: return False
+        index[c] = len(clauses)
+        clauses.append(c); origin.append(parents)
+        return True
+
+    for s in kb + [("not", query)]:
+        for c in cnf(s):
+            add(c)
+
+    print("\nInitial clauses (KB + negated query):")
+    for i, c in enumerate(clauses, 1):
+        print(f"  ({i}) {show(c)}")
+
+    while True:
+        new_found = False
+        for i in range(len(clauses)):
+            for j in range(i):
+                for r in resolvents(clauses[i], clauses[j]):
+                    if add(r, (j, i)):
+                        new_found = True
+                        if not r:
+                            return True, clauses, origin
+        if not new_found:
+            return False, clauses, origin
+
+def print_proof(clauses, origin):
+    need, stack = set(), [len(clauses) - 1]          # last clause is □
+    while stack:
+        k = stack.pop()
+        if k in need: continue
+        need.add(k)
+        if origin[k]: stack.extend(origin[k])
+    print("\nDerivation:")
+    for k in sorted(need):
+        if origin[k]:
+            a, b = origin[k]
+            print(f"  ({k+1}) {show(clauses[k])}    [resolve ({a+1}) and ({b+1})]")
+
+# ---------- Main ----------
+def main():
+    print("Operators: ~ (not), & (and), | (or), -> (implies), <-> (iff)")
+    print("You can also use ¬ ∧ ∨ → ↔")
+    while True:
+        kb_text = input("\nKB (comma-separated, e.g. P -> Q, P): ").strip().strip("{}")
+        query_text = input("Query (e.g. Q): ").strip()
+        try:
+            kb = [Parser(tokenize(s)).parse() for s in kb_text.split(",") if s.strip()]
+            query = Parser(tokenize(query_text)).parse()
+        except ValueError as e:
+            print("Syntax error:", e)
+            continue
+
+        proved, clauses, origin = pl_resolution(kb, query)
+        if proved:
+            print_proof(clauses, origin)
+            print("\nPROVED  (empty clause □ derived)")
+        else:
+            print("\nNOT PROVED  (no new clauses can be generated and □ was not derived)")
+
+        if input("\nAnother test? (y/n): ").strip().lower() != "y":
+            break
+
+main()

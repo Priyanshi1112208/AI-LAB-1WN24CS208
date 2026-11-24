@@ -1,0 +1,136 @@
+import re
+from itertools import product
+
+# ---------- Tokenizer ----------
+def tokenize(text):
+    text = (text.replace("¬", "~").replace("∧", "&").replace("∨", "|")
+                .replace("↔", "<->").replace("→", "->"))
+    tokens = re.findall(r"<->|->|[~&|()]|[A-Za-z_]\w*", text)
+    words = {"and": "&", "or": "|", "not": "~"}
+    return [words.get(t.lower(), t) for t in tokens]
+
+# ---------- Recursive-descent parser ----------
+# Precedence (high to low): ~  &  |  ->  <->
+class Parser:
+    def __init__(self, tokens):
+        self.t, self.i = tokens, 0
+
+    def peek(self):
+        return self.t[self.i] if self.i < len(self.t) else None
+
+    def eat(self, tok=None):
+        cur = self.peek()
+        if cur is None or (tok and cur != tok):
+            raise ValueError(f"Expected '{tok}' but found '{cur}'")
+        self.i += 1
+        return cur
+
+    def parse(self):
+        node = self.iff()
+        if self.peek() is not None:
+            raise ValueError(f"Unexpected token '{self.peek()}'")
+        return node
+
+    def iff(self):
+        node = self.imp()
+        while self.peek() == "<->":
+            self.eat()
+            node = ("iff", node, self.imp())
+        return node
+
+    def imp(self):
+        node = self.or_()
+        if self.peek() == "->":          # right-associative
+            self.eat()
+            node = ("imp", node, self.imp())
+        return node
+
+    def or_(self):
+        node = self.and_()
+        while self.peek() == "|":
+            self.eat()
+            node = ("or", node, self.and_())
+        return node
+
+    def and_(self):
+        node = self.not_()
+        while self.peek() == "&":
+            self.eat()
+            node = ("and", node, self.not_())
+        return node
+
+    def not_(self):
+        if self.peek() == "~":
+            self.eat()
+            return ("not", self.not_())
+        return self.atom()
+
+    def atom(self):
+        tok = self.peek()
+        if tok == "(":
+            self.eat("(")
+            node = self.iff()
+            self.eat(")")
+            return node
+        if tok and re.fullmatch(r"[A-Za-z_]\w*", tok):
+            self.eat()
+            return ("sym", tok)
+        raise ValueError(f"Unexpected token '{tok}'")
+
+# ---------- Evaluation ----------
+def pl_true(node, model):
+    op = node[0]
+    if op == "sym": return model[node[1]]
+    if op == "not": return not pl_true(node[1], model)
+    a, b = pl_true(node[1], model), pl_true(node[2], model)
+    if op == "and": return a and b
+    if op == "or":  return a or b
+    if op == "imp": return (not a) or b
+    if op == "iff": return a == b
+
+def symbols_in(node, acc):
+    if node[0] == "sym":
+        acc.add(node[1])
+    else:
+        for child in node[1:]:
+            symbols_in(child, acc)
+
+# ---------- TT-ENTAILS ----------
+def tt_entails(kb, query):
+    syms = set()
+    for s in kb + [query]:
+        symbols_in(s, syms)
+    syms = sorted(syms)
+    for values in product([True, False], repeat=len(syms)):
+        model = dict(zip(syms, values))
+        if all(pl_true(s, model) for s in kb) and not pl_true(query, model):
+            return False, model          # counterexample
+    return True, None
+
+# ---------- Main: take input from the user ----------
+def main():
+    print("Operators: ~ (not), & (and), | (or), -> (implies), <-> (iff)")
+    print("You can also use ¬ ∧ ∨ → ↔")
+    while True:
+        kb_text = input("\nKB (comma-separated, e.g. P -> Q, P): ").strip().strip("{}")
+        query_text = input("Query (e.g. Q): ").strip()
+        try:
+            kb = [Parser(tokenize(s)).parse() for s in kb_text.split(",") if s.strip()]
+            query = Parser(tokenize(query_text)).parse()
+        except ValueError as e:
+            print("Syntax error:", e)
+            continue
+
+        result, ce = tt_entails(kb, query)
+        if result:
+            print("ENTAILED")
+            print("Every model satisfying the KB also makes the query true.")
+        else:
+            print("NOT ENTAILED")
+            shown = ", ".join(f"{k} = {str(v).upper()}" for k, v in ce.items())
+            print(f"Counterexample: {shown}. The KB is true while the query is false.")
+
+        if input("\nAnother test? (y/n): ").strip().lower() != "y":
+            break
+
+main()
