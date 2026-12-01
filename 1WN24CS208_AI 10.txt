@@ -1,0 +1,343 @@
+import re
+from itertools import count
+
+# ---------------------------------------------------------------- parsing
+TOKEN = re.compile(r"\s*(<->|->|↔|→|∀|∃|¬|∧|∨|~|!|&|\||\(|\)|,|[A-Za-z_][A-Za-z0-9_]*)")
+ALIAS = {"<->": "↔", "->": "→", "~": "¬", "!": "¬", "&": "∧", "|": "∨",
+         "forall": "∀", "exists": "∃"}
+
+
+def tokenize(s):
+    pos, out = 0, []
+    s = s.strip()
+    while pos < len(s):
+        m = TOKEN.match(s, pos)
+        if not m:
+            raise SyntaxError(f"Bad character at {pos}: {s[pos:]!r}")
+        out.append(ALIAS.get(m.group(1), m.group(1)))
+        pos = m.end()
+    return out
+
+
+class Parser:
+    def __init__(self, toks):
+        self.t, self.i = toks, 0
+
+    def peek(self):
+        return self.t[self.i] if self.i < len(self.t) else None
+
+    def eat(self, x=None):
+        tok = self.peek()
+        if x and tok != x:
+            raise SyntaxError(f"Expected {x!r}, got {tok!r}")
+        self.i += 1
+        return tok
+
+    def parse(self):
+        f = self.iff()
+        if self.peek() is not None:
+            raise SyntaxError(f"Unexpected {self.peek()!r}")
+        return f
+
+    def iff(self):
+        l = self.imp()
+        while self.peek() == "↔":
+            self.eat(); l = ("iff", l, self.imp())
+        return l
+
+    def imp(self):                      # right associative
+        l = self.or_()
+        if self.peek() == "→":
+            self.eat(); return ("imp", l, self.imp())
+        return l
+
+    def or_(self):
+        l = self.and_()
+        while self.peek() == "∨":
+            self.eat(); l = ("or", l, self.and_())
+        return l
+
+    def and_(self):
+        l = self.unary()
+        while self.peek() == "∧":
+            self.eat(); l = ("and", l, self.unary())
+        return l
+
+    def unary(self):
+        t = self.peek()
+        if t == "¬":
+            self.eat(); return ("not", self.unary())
+        if t in ("∀", "∃"):
+            self.eat(); v = self.name()
+            return ("all" if t == "∀" else "ex", v, self.unary())
+        if t == "(":
+            self.eat(); f = self.iff(); self.eat(")"); return f
+        return self.atom()
+
+    def name(self):
+        tok = self.eat()
+        if tok is None or not re.match(r"[A-Za-z_]", tok):
+            raise SyntaxError("incomplete or invalid formula" if tok is None else f"unexpected {tok!r}")
+        return tok
+
+    def atom(self):
+        name = self.name()
+        args = []
+        if self.peek() == "(":
+            self.eat()
+            args.append(self.term())
+            while self.peek() == ",":
+                self.eat(); args.append(self.term())
+            self.eat(")")
+        return ("pred", name, tuple(args))
+
+    def term(self):
+        name = self.name()
+        if self.peek() == "(":
+            self.eat(); args = [self.term()]
+            while self.peek() == ",":
+                self.eat(); args.append(self.term())
+            self.eat(")")
+            return ("fn", name, tuple(args))
+        return ("var", name) if name[0].islower() else ("fn", name, ())
+
+
+# ---------------------------------------------------------------- printing
+def t_str(t):
+    if t[0] == "var":
+        return t[1]
+    if not t[2]:
+        return t[1]
+    return f"{t[1]}({', '.join(map(t_str, t[2]))})"
+
+
+def f_str(f):
+    k = f[0]
+    if k == "pred":
+        return f[1] if not f[2] else f"{f[1]}({', '.join(map(t_str, f[2]))})"
+    if k == "not":
+        return "¬" + f_str(f[1])
+    if k in ("and", "or", "imp", "iff"):
+        sym = {"and": "∧", "or": "∨", "imp": "→", "iff": "↔"}[k]
+        return f"({f_str(f[1])} {sym} {f_str(f[2])})"
+    return f"{'∀' if k == 'all' else '∃'}{f[1]} {f_str(f[2])}"
+
+
+# ---------------------------------------------------------------- steps
+def eliminate_implications(f):
+    k = f[0]
+    if k == "pred":
+        return f
+    if k == "not":
+        return ("not", eliminate_implications(f[1]))
+    if k in ("and", "or"):
+        return (k, eliminate_implications(f[1]), eliminate_implications(f[2]))
+    if k in ("all", "ex"):
+        return (k, f[1], eliminate_implications(f[2]))
+    a, b = eliminate_implications(f[1]), eliminate_implications(f[2])
+    if k == "imp":
+        return ("or", ("not", a), b)
+    return ("and", ("or", ("not", a), b), ("or", ("not", b), a))   # iff
+
+
+def move_negations_inward(f):
+    k = f[0]
+    if k == "pred":
+        return f
+    if k in ("and", "or"):
+        return (k, move_negations_inward(f[1]), move_negations_inward(f[2]))
+    if k in ("all", "ex"):
+        return (k, f[1], move_negations_inward(f[2]))
+    g = f[1]                                   # k == "not"
+    gk = g[0]
+    if gk == "pred":
+        return f
+    if gk == "not":
+        return move_negations_inward(g[1])
+    if gk == "and":
+        return ("or", move_negations_inward(("not", g[1])), move_negations_inward(("not", g[2])))
+    if gk == "or":
+        return ("and", move_negations_inward(("not", g[1])), move_negations_inward(("not", g[2])))
+    if gk == "all":
+        return ("ex", g[1], move_negations_inward(("not", g[2])))
+    return ("all", g[1], move_negations_inward(("not", g[2])))      # ¬∃
+
+
+def subst_term(t, v, new):
+    if t[0] == "var":
+        return new if t[1] == v else t
+    return ("fn", t[1], tuple(subst_term(a, v, new) for a in t[2]))
+
+
+def subst(f, v, new):
+    k = f[0]
+    if k == "pred":
+        return ("pred", f[1], tuple(subst_term(a, v, new) for a in f[2]))
+    if k == "not":
+        return ("not", subst(f[1], v, new))
+    if k in ("and", "or"):
+        return (k, subst(f[1], v, new), subst(f[2], v, new))
+    if f[1] == v:                               # v re-bound: stop
+        return f
+    return (k, f[1], subst(f[2], v, new))
+
+
+def standardize_apart(f, used=None):
+    """Rename a bound variable only when its name was already bound elsewhere."""
+    used = set() if used is None else used
+    k = f[0]
+    if k == "pred":
+        return f
+    if k == "not":
+        return ("not", standardize_apart(f[1], used))
+    if k in ("and", "or"):
+        return (k, standardize_apart(f[1], used), standardize_apart(f[2], used))
+    v, body = f[1], f[2]
+    if v in used:
+        n = 1
+        while f"{v}{n}" in used:
+            n += 1
+        new = f"{v}{n}"
+        body = subst(body, v, ("var", new))
+        v = new
+    used.add(v)
+    return (k, v, standardize_apart(body, used))
+
+
+def to_prenex(f):
+    """Return (prefix, matrix); safe because variables are already standardized apart."""
+    k = f[0]
+    if k in ("all", "ex"):
+        p, m = to_prenex(f[2])
+        return [(k, f[1])] + p, m
+    if k in ("and", "or"):
+        p1, m1 = to_prenex(f[1])
+        p2, m2 = to_prenex(f[2])
+        return p1 + p2, (k, m1, m2)
+    return [], f
+
+
+class Skolemizer:
+    FN_NAMES = ["f", "g", "h", "k", "m", "n"]
+
+    def __init__(self):
+        self.nf, self.nc = count(), count(1)
+
+    def new_fn(self):
+        i = next(self.nf)
+        return self.FN_NAMES[i] if i < len(self.FN_NAMES) else f"f{i}"
+
+    def run(self, prefix, matrix):
+        universals = []
+        for q, v in prefix:
+            if q == "all":
+                universals.append(v)
+            else:
+                if universals:
+                    term = ("fn", self.new_fn(), tuple(("var", u) for u in universals))
+                else:
+                    term = ("fn", f"C{next(self.nc)}", ())
+                matrix = subst(matrix, v, term)
+        return universals, matrix
+
+
+def distribute(f):
+    """Matrix (NNF, quantifier-free) -> list of clauses; clause = list of literal strings."""
+    k = f[0]
+    if k == "and":
+        return distribute(f[1]) + distribute(f[2])
+    if k == "or":
+        return [a + b for a in distribute(f[1]) for b in distribute(f[2])]
+    return [[f_str(f)]]
+
+
+def neg(lit):
+    return lit[1:] if lit.startswith("¬") else "¬" + lit
+
+
+def simplify(clauses):
+    out = []
+    for c in clauses:
+        c = list(dict.fromkeys(c))                      # remove duplicate literals
+        if any(neg(l) in c for l in c):                 # tautology
+            continue
+        if c not in out:
+            out.append(c)
+    return out
+
+
+def cnf_str(clauses):
+    if not clauses:
+        return "TRUE"
+    parts = []
+    for c in clauses:
+        s = " ∨ ".join(c)
+        parts.append(f"({s})" if len(c) > 1 and len(clauses) > 1 else s)
+    return " ∧ ".join(parts)
+
+
+# ---------------------------------------------------------------- driver
+def convert_to_cnf(text, verbose=False):
+    def log(title, val):
+        if verbose:
+            print(f"  {title:<34}{val}")
+
+    f = Parser(tokenize(text)).parse();                  log("1. Parsed", f_str(f))
+    f = eliminate_implications(f);                       log("2. Eliminate →, ↔", f_str(f))
+    f = move_negations_inward(f);                        log("3. Move ¬ inward", f_str(f))
+    f = standardize_apart(f);                            log("4. Standardize apart", f_str(f))
+    prefix, matrix = to_prenex(f)
+    pre = " ".join(f"{'∀' if q == 'all' else '∃'}{v}" for q, v in prefix)
+    log("5. Prenex form", f"{pre} {f_str(matrix)}".strip())
+    universals, matrix = Skolemizer().run(prefix, matrix)
+    log("6. Skolemize", f"{' '.join('∀' + u for u in universals)} {f_str(matrix)}".strip())
+    log("7. Drop ∀", f_str(matrix))
+    clauses = simplify(distribute(matrix))               # 8. distribute ∨ over ∧
+    result = cnf_str(clauses)
+    log("8. CNF", result)
+    return result
+
+
+TESTS = [
+    ("Implication Elimination",        "P(x) → Q(x)",                          "¬P(x) ∨ Q(x)"),
+    ("De Morgan's Law",                "¬(P(x) ∧ Q(x))",                       "¬P(x) ∨ ¬Q(x)"),
+    ("Skolem Function",                "∀x ∃y Loves(x, y)",                    "Loves(x, f(x))"),
+    ("Nested Quantifiers",             "∀x (P(x) → ∃y (Q(y) ∧ R(x, y)))",      "(¬P(x) ∨ Q(f(x))) ∧ (¬P(x) ∨ R(x, f(x)))"),
+    ("Biconditional",                  "P(x) ↔ Q(x)",                          "(¬P(x) ∨ Q(x)) ∧ (¬Q(x) ∨ P(x))"),
+]
+
+def run_tests():
+    passed = 0
+    for i, (name, inp, expected) in enumerate(TESTS, 1):
+        print(f"Test Case {i}: {name}\n  Input: {inp}")
+        got = convert_to_cnf(inp, verbose=True)
+        ok = got == expected
+        passed += ok
+        print(f"  Expected: {expected}\n  Result  : {'PASS' if ok else 'FAIL'}\n")
+    print(f"{passed}/{len(TESTS)} test cases passed")
+
+
+def interactive():
+    print("Enter a first-order logic statement (type 'tests' to run test cases, 'quit' to exit).")
+    print("Operators: ∀ ∃ ¬ ∧ ∨ → ↔   or   forall exists ~ & | -> <->\n")
+    while True:
+        try:
+            text = input("FOL> ").strip()
+        except EOFError:
+            break
+        if not text:
+            continue
+        if text.lower() in ("quit", "exit", "q"):
+            break
+        if text.lower() == "tests":
+            run_tests()
+            continue
+        try:
+            result = convert_to_cnf(text, verbose=True)
+            print(f"\nCNF: {result}\n")
+        except Exception as e:
+            print(f"Could not parse that formula: {e}\n")
+
+
+if __name__ == "__main__":
+    interactive()
