@@ -1,0 +1,218 @@
+import re
+
+# ---------------------------------------------------------------- representation
+ATOM = re.compile(r"\s*([A-Za-z_]\w*)\s*(?:\(([^()]*)\))?\s*")
+
+
+def is_var(t):
+    return t[0].islower()
+
+
+def parse_atom(text):
+    m = ATOM.fullmatch(text)
+    if not m:
+        raise ValueError(f"Bad atom: {text!r}")
+    args = tuple(a.strip() for a in m.group(2).split(",")) if m.group(2) else ()
+    if any(not a for a in args):
+        raise ValueError(f"Bad atom: {text!r}")
+    return (m.group(1), args)
+
+
+def show(atom):
+    return f"{atom[0]}({', '.join(atom[1])})" if atom[1] else atom[0]
+
+
+def parse_facts(text):
+    return [parse_atom(a) for a in re.findall(r"[A-Za-z_]\w*\s*\([^()]*\)", text)]
+
+
+def parse_rule(text, name=None):
+    text = text.strip()
+    if ":" in text.split("(")[0]:                       # optional label "R1: ..."
+        name, text = [s.strip() for s in text.split(":", 1)]
+    parts = re.split(r"->|→", text)
+    if len(parts) != 2:
+        raise ValueError(f"Rule must look like 'A ∧ B -> C': {text!r}")
+    premises = [parse_atom(p) for p in re.split(r"∧|&|\^", parts[0])]
+    return {"name": name, "premises": premises, "conclusion": parse_atom(parts[1])}
+
+
+# ---------------------------------------------------------------- unification
+def walk(t, theta):
+    while is_var(t) and t in theta:
+        t = theta[t]
+    return t
+
+
+def apply_sub(atom, theta):
+    return (atom[0], tuple(walk(a, theta) for a in atom[1]))
+
+
+def unify(a, b, theta=None):
+    """Unify two atoms; return extended substitution (dict) or None on failure."""
+    theta = dict(theta or {})
+    if a[0] != b[0] or len(a[1]) != len(b[1]):
+        return None
+    for x, y in zip(a[1], b[1]):
+        x, y = walk(x, theta), walk(y, theta)
+        if x == y:
+            continue
+        if is_var(x):
+            theta[x] = y
+        elif is_var(y):
+            theta[y] = x
+        else:
+            return None
+    return theta
+
+
+def fmt_theta(theta):
+    return "{" + ", ".join(f"{k}/{walk(v, theta)}" for k, v in theta.items()) + "}"
+
+
+# ---------------------------------------------------------------- forward chaining
+def find_matches(premises, known_facts):
+    substitutions = [{}]
+    for premise in premises:
+        updated = []
+        for theta in substitutions:
+            p1 = apply_sub(premise, theta)
+            for fact in known_facts:
+                sigma = unify(p1, fact, theta)          # theta composed with sigma
+                if sigma is not None:
+                    updated.append(sigma)
+        substitutions = updated
+        if not substitutions:
+            return []
+    return substitutions
+
+
+def query_matches(query, known_facts):
+    return any(unify(query, f) is not None for f in known_facts)
+
+
+def forward_chain(facts, rules, query):
+    known = list(dict.fromkeys(facts))
+    derived = []                                         # (fact, rule name, theta)
+    if query_matches(query, known):
+        return True, known, derived
+    while True:
+        new_fact_added = False
+        for rule in rules:
+            for theta in find_matches(rule["premises"], known):
+                conclusion = apply_sub(rule["conclusion"], theta)
+                if conclusion not in known:
+                    known.append(conclusion)
+                    derived.append((conclusion, rule["name"], theta))
+                    new_fact_added = True
+                    if unify(conclusion, query) is not None:
+                        return True, known, derived
+        if query_matches(query, known):
+            return True, known, derived
+        if not new_fact_added:
+            return False, known, derived
+
+
+def report(facts, rules, query):
+    proved, known, derived = forward_chain(facts, rules, query)
+    if proved and not derived:
+        print("PROVED")
+        print("Reason: The query is already present in the initial knowledge base.")
+    elif proved:
+        print("PROVED")
+        for f, r, th in derived:
+            print(f"  Derived fact: {show(f)}   [by {r}, θ = {fmt_theta(th)}]")
+    else:
+        print("NOT PROVED")
+        print(f"Reason: No fact or rule in the knowledge base derives {show(query)}.")
+        if derived:
+            print("  Facts derived before stopping: " + ", ".join(show(f) for f, _, _ in derived))
+    return proved
+
+
+# ---------------------------------------------------------------- tests
+def kb(facts, rules):
+    return parse_facts(facts), [parse_rule(r, f"R{i}") for i, r in enumerate(rules, 1)]
+
+
+TESTS = [
+    ("Query Derived Using One Rule", "Human(Socrates)",
+     ["Human(x) -> Mortal(x)"], "Mortal(Socrates)", True),
+    ("Query Derived Using Two-Step Reasoning", "Parent(John, Mary)",
+     ["Parent(x, y) -> Ancestor(x, y)"], "Ancestor(John, Mary)", True),
+    ("Query Derived Using Recursive Rule", "Parent(John, Mary), Parent(Mary, Alice)",
+     ["Parent(x, y) -> Ancestor(x, y)", "Parent(x, y) ∧ Ancestor(y, z) -> Ancestor(x, z)"],
+     "Ancestor(John, Alice)", True),
+    ("Query Already Present as a Fact", "Student(Ravi), Enrolled(Ravi)",
+     ["Student(x) -> Person(x)"], "Student(Ravi)", True),
+    ("Query Cannot Be Derived", "Human(Plato)",
+     ["Human(x) -> Mortal(x)"], "Doctor(Plato)", False),
+]
+
+DEMO = ("Human(Socrates), Human(Plato), Parent(John, Mary), Parent(Mary, Alice)",
+        ["R1: Human(x) -> Mortal(x)", "R2: Parent(x, y) -> Ancestor(x, y)",
+         "R3: Parent(x, y) ∧ Ancestor(y, z) -> Ancestor(x, z)"])
+
+
+def run_tests():
+    passed = 0
+    for i, (name, facts, rules, query, expected) in enumerate(TESTS, 1):
+        print(f"Test Case {i}: {name}")
+        print(f"  Facts: {facts}\n  Rules: {'; '.join(rules)}\n  Query: {query}")
+        f, r = kb(facts, rules)
+        got = report(f, r, parse_atom(query))
+        ok = got == expected
+        passed += ok
+        print(f"  Result: {'PASS' if ok else 'FAIL'}\n")
+    print(f"{passed}/{len(TESTS)} test cases passed")
+
+
+# ---------------------------------------------------------------- interactive
+def read_kb():
+    facts = parse_facts(input("Facts (comma separated): "))
+    print("Rules, one per line (blank line to finish). Example: Parent(x, y) ∧ Ancestor(y, z) -> Ancestor(x, z)")
+    rules = []
+    while True:
+        line = input(f"Rule {len(rules) + 1}> ").strip()
+        if not line:
+            break
+        rules.append(parse_rule(line, f"R{len(rules) + 1}"))
+    return facts, rules
+
+
+def interactive():
+    print("Forward Chaining  |  commands: 'new' = enter your own KB, 'demo' = Socrates/Parent KB,")
+    print("                  |  'tests' = run test cases, 'quit' = exit\n")
+    facts, rules = [], []
+    while True:
+        cmd = input("cmd> ").strip().lower()
+        try:
+            if cmd in ("quit", "exit", "q"):
+                break
+            elif cmd == "tests":
+                run_tests()
+                continue
+            elif cmd == "demo":
+                facts, rules = kb(*DEMO)
+            elif cmd == "new":
+                facts, rules = read_kb()
+            else:
+                print("Type new, demo, tests or quit.")
+                continue
+            print("\nKnowledge base:")
+            for f in facts:
+                print(f"  Fact: {show(f)}")
+            for r in rules:
+                print(f"  {r['name']}: {' ∧ '.join(map(show, r['premises']))} → {show(r['conclusion'])}")
+            while True:
+                q = input("\nQuery (blank to go back): ").strip()
+                if not q:
+                    break
+                report(facts, rules, parse_atom(q))
+            print()
+        except (ValueError, EOFError) as e:
+            print(f"Input error: {e}\n")
+
+
+if __name__ == "__main__":
+    interactive()

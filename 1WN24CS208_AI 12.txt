@@ -1,0 +1,40 @@
+
+import math
+
+def alpha_beta(node, depth, alpha, beta, maximizingPlayer):
+
+    # Base condition
+    if depth == 0 or node.is_terminal():
+        return node.evaluate()
+
+    if maximizingPlayer:
+        maxEval = -math.inf
+
+        for child in node.children:
+            eval = alpha_beta(child, depth - 1,
+                              alpha, beta, False)
+
+            maxEval = max(maxEval, eval)
+            alpha = max(alpha, eval)
+
+            # Pruning condition
+            if beta <= alpha:
+                break
+
+        return maxEval
+
+    else:
+        minEval = math.inf
+
+        for child in node.children:
+            eval = alpha_beta(child, depth - 1,
+                              alpha, beta, True)
+
+            minEval = min(minEval, eval)
+            beta = min(beta, eval)
+
+            # Pruning condition
+            if beta <= alpha:
+                break
+
+        return minEval
