@@ -1,0 +1,57 @@
+
+import math
+
+def alpha_beta(node, depth, alpha, beta, maximizingPlayer):
+
+    # Base condition
+    if depth == 0 or isinstance(node, int):
+        return node
+
+    if maximizingPlayer:
+        maxEval = -math.inf
+
+        for child in node:
+            eval = alpha_beta(child, depth - 1, alpha, beta, False)
+
+            maxEval = max(maxEval, eval)
+            alpha = max(alpha, eval)
+
+            if beta <= alpha:
+                break
+
+        return maxEval
+
+    else:
+        minEval = math.inf
+
+        for child in node:
+            eval = alpha_beta(child, depth - 1, alpha, beta, True)
+
+            minEval = min(minEval, eval)
+            beta = min(beta, eval)
+
+            if beta <= alpha:
+                break
+
+        return minEval
+
+
+# Game tree
+tree = [
+    [3, 5],
+    [2, 9]
+]
+
+# Initial values
+depth = 2
+alpha = -math.inf
+beta = math.inf
+maximizingPlayer = True
+
+# Execute Alpha-Beta Pruning
+result = alpha_beta(tree, depth, alpha, beta, maximizingPlayer)
+
+# Display output
+print("Alpha-Beta Pruning")
+print("-------------------")
+print("Optimal Value:", result)
